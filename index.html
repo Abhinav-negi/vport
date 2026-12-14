@@ -43,6 +43,10 @@ html[data-sky=dusk]{--ink:#f5edf0; --ink2:#dccad5; --ring:#fff; --hull:#120d1f; 
 html{background:#02060c}
 body{position:relative; display:flow-root; min-height:100vh; overflow-x:hidden; color:var(--text); font:14px/1.45 var(--sans); -webkit-font-smoothing:antialiased}
 button,input{font:inherit; color:inherit}
+/* feel like a desktop app, not a web page: no stray text highlight or link dragging; typing and the log stay selectable */
+body{-webkit-user-select:none; user-select:none}
+input,pre{-webkit-user-select:text; user-select:text}
+a{-webkit-user-drag:none}
 :focus-visible{outline:2px solid #d4e6ff; outline-offset:2px}
 
 /* ---------- the world: sky on top, water all the way down the page ---------- */
@@ -857,6 +861,7 @@ function show(view){
 }
 document.querySelectorAll(".seg button").forEach(b => b.onclick = () => show(b.dataset.view));
 $("q").oninput = render;
+document.addEventListener("contextmenu", e => { if (!e.target.closest("input,pre")) e.preventDefault(); });  // no browser Back/Reload/Inspect menu
 $("lh").onclick = act.search;
 $("add").onclick = act.add;
 $("quit").onclick = act.quit;
