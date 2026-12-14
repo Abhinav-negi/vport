@@ -1,0 +1,998 @@
+<!DOCTYPE html>
+<html lang="en" data-sky="night">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>vport</title>
+<link rel="icon" href="/icon.svg">
+<script>
+// Pick the sky before the first paint, so the page never flashes the wrong colours.
+(() => { const h = new Date().getHours(), k = ["dawn","day","dusk","night"], u = new URLSearchParams(location.search).get("sky");
+  let c = "auto"; try { c = localStorage.vportSky || "auto" } catch {}
+  const pick = k.includes(u) ? u : k.includes(c) ? c : h >= 5 && h < 7 ? "dawn" : h >= 7 && h < 17 ? "day" : h >= 17 && h < 20 ? "dusk" : "night";
+  document.documentElement.dataset.sky = pick; })();
+</script>
+<style>
+@font-face{font-family:"Big Shoulders"; src:url("/fonts/BigShouldersDisplay.ttf") format("truetype"); font-weight:100 900; font-display:swap}
+:root{
+  --lamp:#f6bb63; --window:#ffd590; --coral:#f08a7a; --tide:#6fbfd8;
+  --text:#e9eff5; --mist:#a3b4c7; --dim:#8da2ba;
+  --sign:"Big Shoulders","Liberation Sans Narrow",Impact,sans-serif;
+  --sans:system-ui,"Cantarell","Segoe UI",sans-serif;
+  --mono:ui-monospace,"DejaVu Sans Mono",monospace;
+  --ease:cubic-bezier(.2,.8,.2,1);
+  /* one unit of scene scale: 1px on a 1200px window, shrinks on narrow ones (JS mirrors this in unit()) */
+  --u:min(1.1px, .085vw);
+  --Q:clamp(168px, 25vh, 236px);          /* the quay line ships float on */
+  --H:calc(var(--Q) - 26px);              /* the far horizon */
+}
+/* ---- the four skies: only colours and on/off levels change ---- */
+html[data-sky=night]{--ink:#eef3f8; --ink2:#a3b4c7; --ring:#d4e6ff; --hull:#02060c; --city:#0a1524; --cityLit:.45; --winOn:1; --starsOn:1; --moonOn:1; --sunOn:0;
+  --beamOn:1; --lampOn:1; --reflO:.5; --rip:rgba(6,13,23,.55); --shoreInk:#b8c7d8; --fish:rgba(160,195,230,.38); --sand:#0a1522; --sand2:#0d1a29; --anchor:#172838; --weed:#0f2a2d; --bubble:rgba(170,205,235,.4)}
+html[data-sky=dawn]{--ink:#f7f0ea; --ink2:#e3d2cc; --ring:#fff; --hull:#161a30; --city:#4a4466; --cityLit:.2; --winOn:.7; --starsOn:.18; --moonOn:0; --sunOn:1;
+  --sunX:15vw; --sunY:calc(var(--H) - 34px); --sunCore:#ffe6c4; --sunGlow:rgba(255,178,120,.5);
+  --beamOn:.45; --lampOn:.7; --reflO:.45; --rip:rgba(40,45,80,.4); --shoreInk:#f6e6da; --fish:rgba(175,190,230,.36); --sand:#0c1426; --sand2:#101a30; --anchor:#1c2740; --weed:#152a35; --bubble:rgba(200,210,240,.4)}
+html[data-sky=day]{--ink:#0f2236; --ink2:#18334f; --ring:#0f2236; --hull:#33465c; --city:#8ba7c0; --cityLit:0; --winOn:.3; --starsOn:0; --moonOn:0; --sunOn:1;
+  --sunX:70vw; --sunY:24px; --sunCore:#fffbea; --sunGlow:rgba(255,250,225,.55);
+  --beamOn:0; --lampOn:0; --reflO:.35; --rip:rgba(25,70,105,.32); --shoreInk:#16304a; --fish:rgba(3,20,38,.4); --sand:#10283b; --sand2:#143048; --anchor:#1f3a52; --weed:#0f3a3a; --bubble:rgba(210,235,250,.5)}
+html[data-sky=dusk]{--ink:#f5edf0; --ink2:#dccad5; --ring:#fff; --hull:#120d1f; --city:#3a2c4c; --cityLit:.4; --winOn:1; --starsOn:.4; --moonOn:0; --sunOn:1;
+  --sunX:60vw; --sunY:calc(var(--H) - 26px); --sunCore:#ffcf96; --sunGlow:rgba(255,135,90,.5);
+  --beamOn:.7; --lampOn:1; --reflO:.5; --rip:rgba(30,20,45,.45); --shoreInk:#f2e2e7; --fish:rgba(190,180,225,.34); --sand:#0b0f1f; --sand2:#0f1427; --anchor:#1c2036; --weed:#16242e; --bubble:rgba(210,200,240,.4)}
+
+*{box-sizing:border-box; margin:0}
+html{background:#02060c}
+body{position:relative; display:flow-root; min-height:100vh; overflow-x:hidden; color:var(--text); font:14px/1.45 var(--sans); -webkit-font-smoothing:antialiased}
+button,input{font:inherit; color:inherit}
+:focus-visible{outline:2px solid #d4e6ff; outline-offset:2px}
+
+/* ---------- the world: sky on top, water all the way down the page ---------- */
+.world{position:absolute; inset:0; overflow:hidden; z-index:0}
+.bg{position:absolute; inset:0; opacity:0; transition:opacity 3s ease}
+.bg.night{opacity:1}  /* always underneath, so crossfades never show a gap */
+html[data-sky=dawn] .bg.dawn, html[data-sky=day] .bg.day, html[data-sky=dusk] .bg.dusk{opacity:1}
+.bg.night{background:radial-gradient(60% 90px at 38% var(--H), rgba(246,187,99,.07), transparent 70%),
+  linear-gradient(180deg, #040914 0, #0a1629 calc(var(--H)*.62), #1b2e47 var(--H), #0f1f33 var(--H), #07101c calc(var(--Q) + 220px), #040a13 calc(var(--Q) + 700px), #02060c 100%)}
+.bg.dawn{background:radial-gradient(50% 120px at 15% var(--H), rgba(255,190,140,.35), transparent 70%),
+  linear-gradient(180deg, #1d2850 0, #5b4f86 calc(var(--H)*.55), #e8a98a var(--H), #6a6f99 var(--H), #2b3459 calc(var(--Q) + 160px), #0b1430 calc(var(--Q) + 600px), #03070f 100%)}
+.bg.day{background:linear-gradient(180deg, #5f9bd0 0, #9cc7e6 calc(var(--H)*.6), #dcecf3 var(--H), #4f8db7 var(--H), #1f5a83 calc(var(--Q) + 180px), #0b2c4a calc(var(--Q) + 650px), #03101e 100%)}
+.bg.dusk{background:radial-gradient(55% 120px at 60% var(--H), rgba(255,140,90,.35), transparent 70%),
+  linear-gradient(180deg, #11163a 0, #4a3466 calc(var(--H)*.55), #e48a68 var(--H), #5a4466 var(--H), #2a2440 calc(var(--Q) + 160px), #0c1024 calc(var(--Q) + 600px), #03060d 100%)}
+
+.sun{position:absolute; z-index:1; left:0; top:0; width:220px; height:220px; margin:-110px 0 0 -110px; border-radius:50%; pointer-events:none;
+  background:radial-gradient(circle, var(--sunCore,#fff) 0 12px, var(--sunGlow,transparent) 14px, transparent 68%);
+  opacity:var(--sunOn); transform:translate(var(--sunX,50vw), var(--sunY,0)); transition:opacity 3s ease, transform 3s var(--ease)}
+.moon{position:absolute; z-index:1; left:74%; top:34px; width:90px; height:90px; margin:-45px; border-radius:50%; pointer-events:none;
+  background:radial-gradient(circle, #e8eef6 0 7px, rgba(200,220,245,.18) 9px, transparent 65%); opacity:var(--moonOn); transition:opacity 3s ease}
+.stars{position:absolute; z-index:1; left:0; right:0; top:0; height:calc(var(--H) - 36px); opacity:var(--starsOn); transition:opacity 3s ease; pointer-events:none}
+.star{position:absolute; width:var(--s); height:var(--s); border-radius:50%; background:#f4f8ff; opacity:var(--o)}
+.star.tw{animation:twinkle var(--d) ease-in-out var(--dl) infinite alternate}
+@keyframes twinkle{to{opacity:calc(var(--o) * .25)}}
+
+/* a constellation drawing itself: dots fade in, lines grow (transform only), then all fade */
+.constel{position:absolute; z-index:1; pointer-events:none; transition:opacity 1.6s ease}
+.constel.out{opacity:0}
+.cs{position:absolute; width:3px; height:3px; margin:-1.5px; border-radius:50%; background:#fff; box-shadow:0 0 6px rgba(210,225,255,.9); opacity:0; transition:opacity .6s ease}
+.cl{position:absolute; height:1px; margin-top:-.5px; background:rgba(205,222,255,.45); transform-origin:0 50%; transition:transform .55s var(--ease)}
+.constel.on .cs{opacity:1}
+
+.city{position:absolute; z-index:1; left:0; width:100%; height:72px; top:calc(var(--H) - 71px); color:var(--city); transition:color 3s ease}
+.city .lit{opacity:var(--cityLit); transition:opacity 3s}
+.horizon{position:absolute; z-index:1; left:0; right:0; top:var(--H); height:1px; background:rgba(190,210,235,.08)}
+
+.beam{position:absolute; z-index:2; left:var(--lx); top:calc(var(--Q) - 111*var(--u)); width:85vw; height:150px; margin-top:-75px;
+  transform-origin:0 50%; transform:perspective(900px) rotateY(180deg); opacity:0; pointer-events:none; mix-blend-mode:screen; filter:blur(3px);
+  clip-path:polygon(0 48%, 100% 0, 100% 100%, 0 52%);
+  background:linear-gradient(90deg, rgba(255,233,192,.55), rgba(255,233,192,.12) 42%, transparent 85%);
+  transition:opacity .8s ease}
+.searching .beam{opacity:var(--beamOn); animation:sweep 2.6s linear infinite}
+@keyframes sweep{from{transform:perspective(900px) rotateY(180deg)} to{transform:perspective(900px) rotateY(540deg)}}
+
+/* far-shore lights: one per open port, shown in the Ports view */
+.shore{position:absolute; z-index:5; left:0; right:0; top:var(--H); height:0; opacity:0; transition:opacity .6s ease; pointer-events:none}
+.pl{position:absolute; bottom:0; display:flex; flex-direction:column; align-items:center; gap:5px; transform:translateX(-50%);
+  font:600 13px/1 var(--sign); letter-spacing:.03em; color:var(--shoreInk); transition:transform .25s var(--ease)}
+.pl i{width:5px; height:5px; border-radius:50%; background:var(--lamp); box-shadow:0 0 10px var(--lamp)}
+.pl::after{content:""; position:absolute; top:100%; width:2px; height:26px; filter:blur(1px); opacity:.55;
+  background:repeating-linear-gradient(180deg, var(--c,var(--lamp)) 0 2px, transparent 2px 5px); -webkit-mask:linear-gradient(#000, transparent); mask:linear-gradient(#000, transparent)}
+.pl.network{--c:var(--coral)} .pl.network i{background:var(--coral); box-shadow:0 0 10px var(--coral)}
+.pl.tailscale{--c:var(--tide)} .pl.tailscale i{background:var(--tide); box-shadow:0 0 10px var(--tide)}
+.pl.sys i{background:#cfdbe8; box-shadow:0 0 6px rgba(207,219,232,.6)} .pl.sys{--c:#cfdbe8}
+.shore.tight .pl b{opacity:0; transition:opacity .2s}  /* many ports: numbers only on hover */
+.pl b{font-weight:inherit}
+.pl.hl{transform:translateX(-50%) translateY(-3px)} .shore.tight .pl.hl b{opacity:1}
+[data-view=ports] .shore{opacity:1}
+
+/* ships */
+.ship{position:absolute; z-index:4; left:0; top:calc(var(--Q) - 90*var(--u)); width:calc(var(--w)*var(--u)); height:calc(90*var(--u));
+  transition:opacity .6s ease, transform .9s var(--ease)}
+.ship svg{position:absolute; left:0; width:100%; height:100%; overflow:visible; color:var(--hull); transition:color 3s ease}
+.ship .refl{top:100%; opacity:var(--reflO); filter:url(#ripple); transform:scaleY(-1); transition:opacity 3s ease, color 3s ease;
+  -webkit-mask:linear-gradient(transparent 10%, #000); mask:linear-gradient(transparent 10%, #000)}
+.ship.gone{opacity:0; pointer-events:none}
+[data-view=ports] .ship:not(.gone){opacity:.3}
+.tag{position:absolute; left:50%; bottom:calc(100% + 8px); transform:translate(-50%,4px); white-space:nowrap; font-size:12.5px; color:var(--ink);
+  opacity:0; transition:opacity .2s, transform .25s var(--ease)}
+.ship.hl .tag{opacity:1; transform:translate(-50%,0)}
+
+/* lights are opacity only: off is plain silhouette, on is warm */
+.win,.mast{opacity:0; transition:opacity .3s ease; transition-delay:calc((var(--n) - var(--i))*30ms)}
+.win{fill:var(--window)} .mast{fill:#fff3da}
+.win.lit{opacity:var(--winOn); transition:opacity .5s ease; transition-delay:calc(var(--i)*150ms + 120ms)}
+.mast.lit{opacity:var(--winOn); transition:opacity .5s ease; transition-delay:calc(var(--n)*150ms + 120ms)}
+.num{opacity:0; fill:var(--lamp); font-family:var(--sign); font-weight:700; letter-spacing:.04em; transition:opacity .3s}
+.num.lit{opacity:.95; transition:opacity .9s ease; transition-delay:calc(var(--n)*150ms + 380ms)}
+.glow{opacity:0; transition:opacity .4s} .glow.lit{opacity:calc(.8 * var(--winOn)); transition:opacity 1.6s ease .3s}
+body:not(.ready) .ship, body:not(.ready) .ship *, body:not(.ready) .bg, body:not(.ready) .world *{transition:none!important}
+
+/* water shimmer over the reflection band: transform-only drift */
+.ripples{position:absolute; z-index:5; left:0; right:0; top:var(--Q); height:calc(100*var(--u) + 10px); overflow:hidden; pointer-events:none;
+  -webkit-mask:linear-gradient(#000 40%, transparent); mask:linear-gradient(#000 40%, transparent)}
+.ripples::before{content:""; position:absolute; left:0; right:0; top:-14px; bottom:0;
+  background:repeating-linear-gradient(180deg, transparent 0 4px, var(--rip) 4px 7px); animation:drift 3.2s linear infinite}
+@keyframes drift{to{transform:translateY(7px)}}
+
+.lh{position:absolute; z-index:4; left:var(--lx); top:calc(var(--Q) - 140*var(--u)); width:calc(70*var(--u)); height:calc(150*var(--u));
+  transform:translateX(-50%); border:0; padding:0; background:none; cursor:pointer; border-radius:8px}
+.lh:focus-visible{outline-color:var(--ring)}
+.lh svg{width:100%; height:100%; display:block; color:var(--hull); transition:color 3s ease}
+.lh .glass-lamp{opacity:calc(.35 + .65 * var(--lampOn)); transition:opacity 3s}
+.lamp{position:absolute; z-index:3; left:var(--lx); top:calc(var(--Q) - 111*var(--u)); width:44px; height:44px; margin:-22px 0 0 -22px; border-radius:50%; pointer-events:none;
+  background:radial-gradient(circle, rgba(255,240,205,.9) 0 2px, rgba(255,214,140,.35) 5px, transparent 70%); opacity:var(--lampOn); transition:transform .6s ease, opacity 3s ease}
+.searching .lamp{transform:scale(1.6); opacity:1}
+.lhrefl{position:absolute; z-index:4; left:var(--lx); top:calc(var(--Q) + 4px); width:3px; height:calc(90*var(--u)); margin-left:-1.5px; filter:blur(1.2px); opacity:calc(.6 * var(--lampOn)); transition:opacity 3s;
+  background:repeating-linear-gradient(180deg, rgba(255,226,170,.8) 0 2px, transparent 2px 6px); -webkit-mask:linear-gradient(#000, transparent); mask:linear-gradient(#000, transparent)}
+
+/* ---------- the deep: sea life behind the glass ---------- */
+.deep{position:absolute; z-index:3; left:0; right:0; top:calc(var(--Q) + 120px); bottom:0; pointer-events:none; color:var(--fish)}
+.swim{position:absolute; left:0; top:0; will-change:transform}
+.swim svg{display:block; fill:currentColor}
+.flip{transform:scaleX(-1)}
+.bob{animation:bob var(--b,5s) ease-in-out infinite alternate}
+@keyframes bob{from{transform:translateY(-3px)} to{transform:translateY(3px)}}
+.bubble{position:absolute; left:0; top:0; width:var(--s); height:var(--s); border-radius:50%; box-shadow:inset 0 0 0 1px var(--bubble); opacity:0}
+.seabed{position:absolute; left:0; bottom:0; width:100%; height:240px; z-index:3}
+.seabed .sand{fill:var(--sand)} .seabed .sand2{fill:var(--sand2)}
+.seabed .anchor{stroke:var(--anchor); fill:none; stroke-linecap:round; stroke-linejoin:round}
+.seabed .anchor .f{fill:var(--anchor); stroke:none}
+.seabed .chain{stroke:var(--anchor); fill:none; stroke-width:3; stroke-dasharray:7 4; stroke-linecap:round}
+.seabed .weed{stroke:var(--weed); fill:none; stroke-width:5; stroke-linecap:round; transform-box:fill-box; transform-origin:50% 100%; animation:weed var(--d) ease-in-out infinite alternate}
+@keyframes weed{from{transform:rotate(-3deg)} to{transform:rotate(3deg)}}
+
+/* ---------- sky text and corner controls ---------- */
+.top{position:absolute; z-index:10; left:28px; top:22px}
+.top h1{font:600 40px/1 var(--sign); letter-spacing:.02em; color:var(--ink); transition:color 3s ease}
+.top p{margin-top:7px; color:var(--ink2); font-size:14px; min-height:20px; transition:color 3s ease}
+.corner{position:absolute; z-index:10; right:16px; top:16px; display:flex; align-items:center; gap:2px}
+.corner button{border:0; background:none; color:var(--ink2); font-size:13px; height:32px; padding:0 10px; border-radius:9px; cursor:pointer; transition:color 3s ease, background .2s}
+.corner button:hover{background:rgba(127,150,180,.16)}
+.corner button:focus-visible{outline-color:var(--ring)}
+.corner .skybtn{width:32px; padding:0; display:grid; place-items:center}
+
+/* ---------- the glass panel: grows with its content, the page scrolls ---------- */
+.glass{background:linear-gradient(180deg, rgba(20,35,56,.74), rgba(9,18,31,.8));
+  -webkit-backdrop-filter:blur(14px) saturate(140%); backdrop-filter:blur(14px) saturate(140%);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.09), inset 0 0 0 1px rgba(255,255,255,.05), 0 40px 80px -40px rgba(0,0,0,.85)}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.glass{background:#0e1a2b}}
+.panel{position:relative; z-index:10; width:min(960px, calc(100% - 48px)); margin:calc(var(--Q) + 92*var(--u) + 16px) auto 280px; border-radius:24px}
+.bar{position:sticky; top:0; z-index:2; display:flex; align-items:center; gap:10px; padding:14px 16px 12px; border-radius:24px 24px 0 0;
+  background:#0f1c2e; box-shadow:0 1px 0 rgba(255,255,255,.06)}
+.grow{flex:1}
+.seg{position:relative; display:flex; padding:3px; border-radius:12px; background:rgba(0,0,0,.24)}
+.seg button{position:relative; z-index:1; height:30px; padding:0 14px; border:0; background:none; color:var(--mist); font-weight:500; font-size:13.5px; cursor:pointer; border-radius:9px; transition:color .25s}
+.seg button[aria-selected=true]{color:var(--text)}
+.seg i{font-style:normal; color:var(--dim); margin-left:6px; font-variant-numeric:tabular-nums}
+.pill{position:absolute; top:3px; bottom:3px; left:0; border-radius:9px; background:rgba(255,255,255,.1); box-shadow:inset 0 1px 0 rgba(255,255,255,.08);
+  transition:transform .35s var(--ease), width .35s var(--ease)}
+.find{display:flex; align-items:center; gap:8px; height:34px; width:220px; padding:0 12px; border-radius:11px; background:rgba(0,0,0,.22); color:var(--dim)}
+.find:focus-within{box-shadow:0 0 0 2px rgba(212,230,255,.55)}
+.find input{flex:1; min-width:0; border:0; background:none; outline:none; color:var(--text); font-size:13.5px}
+.find input::placeholder{color:var(--dim)}
+.btn{height:34px; padding:0 14px; border-radius:11px; border:0; background:rgba(255,255,255,.08); color:var(--text); font-weight:500; font-size:13.5px; cursor:pointer; transition:background .2s}
+.btn:hover{background:rgba(255,255,255,.14)}
+.list{padding:6px 10px 16px}
+
+/* project rows */
+.row,.prow,.cols{display:grid; align-items:center; gap:14px; padding:10px 10px 10px 16px; border-radius:14px}
+.row{grid-template-columns:64px minmax(0,1fr) 150px 130px 32px; transition:background .2s}
+.row:hover,.row:focus-within,.prow:hover,.prow:focus-within{background:rgba(255,255,255,.045)}
+.pn{font:600 27px/1 var(--sign); letter-spacing:.02em; color:#5f7590; font-variant-numeric:tabular-nums}
+.pn.on{color:var(--lamp); text-shadow:0 0 18px rgba(246,187,99,.35)}
+.pn small{display:block; margin-top:3px; font:12px/1.2 var(--sans); letter-spacing:0; color:var(--dim)}
+.pn.none::before{content:""; display:block; width:16px; height:2px; border-radius:1px; background:rgba(163,180,199,.22)}
+.who{min-width:0}
+.who b{display:flex; align-items:center; gap:8px; font-weight:600; font-size:15px}
+.who span{display:block; color:var(--dim); font-size:12.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.new{font-size:11.5px; font-weight:600; line-height:1; color:var(--lamp); background:rgba(246,187,99,.13); padding:4px 8px; border-radius:20px}
+.link{justify-self:end; text-align:right}
+.link a{display:inline-block; color:var(--lamp); text-decoration:none; font-weight:500; padding:6px 10px; border-radius:9px; font-variant-numeric:tabular-nums; transition:background .2s}
+.link a:hover{background:rgba(246,187,99,.12)}
+.note{color:var(--dim); font-size:13px}
+.go{justify-self:end; height:32px; min-width:74px; padding:0 15px; border-radius:999px; border:0; font-weight:600; font-size:13.5px; cursor:pointer; white-space:nowrap; transition:background .2s, transform .12s}
+.go:active{transform:scale(.96)}
+.go.start{background:#eef3f8; color:#07111e} .go.start:hover{background:#fff}
+.go.stop{background:rgba(255,255,255,.08)} .go.stop:hover{background:rgba(255,255,255,.15)}
+.go.ghost{background:none; box-shadow:inset 0 0 0 1px rgba(255,255,255,.18)} .go.ghost:hover{background:rgba(255,255,255,.06)}
+.go:disabled{opacity:.55; cursor:default; transform:none}
+.more{width:32px; height:32px; border-radius:10px; border:0; background:none; color:var(--dim); display:grid; place-items:center; cursor:pointer; transition:background .2s, color .2s}
+.more:hover,.more[aria-expanded=true]{background:rgba(255,255,255,.08); color:var(--text)}
+.group{margin:4px 0}
+.group .sub{position:relative; margin-left:30px; grid-template-columns:34px minmax(0,1fr) 150px 130px 32px}
+.group .sub::before{content:""; position:absolute; left:-12px; top:6px; bottom:6px; width:1.5px; border-radius:1px; background:rgba(163,180,199,.16)}
+.sub .pn{font-size:21px}
+.older{display:flex; align-items:center; gap:8px; margin:10px 0 2px; padding:10px 16px; border:0; background:none; color:var(--mist); font-size:13.5px; cursor:pointer; border-radius:12px}
+.older:hover{color:var(--text)}
+.older span{color:var(--dim)}
+.older em{font-style:normal; color:var(--lamp); font-size:12.5px; margin-left:4px}
+.new.host{color:var(--tide); background:rgba(111,191,216,.12)}
+.older svg{transition:transform .3s var(--ease)} .older[aria-expanded=true] svg{transform:rotate(90deg)}
+.empty{padding:48px 24px; text-align:center; color:var(--mist)}
+
+/* port rows */
+.cols,.prow{grid-template-columns:64px minmax(0,1fr) 150px 160px 130px}
+.cols{color:var(--dim); font-size:12.5px; padding-top:6px; padding-bottom:4px}
+.proj{color:var(--mist); font-size:13.5px} .proj.p{color:var(--text)}
+.reach{display:flex; align-items:center; gap:8px; color:var(--mist); font-size:13.5px}
+.reach i{flex:none; width:7px; height:7px; border-radius:50%; background:#a3b4c7; opacity:.55}
+.r-network{color:#f6a99c} .r-network i{background:var(--coral); opacity:1; box-shadow:0 0 8px rgba(240,138,122,.65)}
+.r-tailscale i{background:var(--tide); opacity:1}
+.pact{justify-self:end}
+
+/* menus, drawer, dialog, toast */
+.menu{position:fixed; z-index:40; min-width:230px; padding:6px; border-radius:15px; background:rgba(15,28,46,.92)}
+.menu[hidden]{display:none}
+.menu p{padding:6px 10px 4px; color:var(--dim); font-size:12.5px}
+.menu button{display:flex; align-items:center; gap:8px; width:100%; padding:8px 10px; border:0; border-radius:9px; background:none; text-align:left; cursor:pointer; font-size:14px}
+.menu button:hover,.menu button:focus-visible{background:rgba(255,255,255,.08); outline:none}
+.menu code{font:13px var(--mono); color:var(--text)}
+.menu .ck{width:14px; flex:none; color:var(--lamp); display:grid; place-items:center}
+.menu small{color:var(--dim); font-size:12.5px}
+.menu hr{border:0; height:1px; background:rgba(255,255,255,.08); margin:6px 4px}
+#skymenu{min-width:200px}
+.drawer{position:fixed; z-index:30; top:12px; right:12px; bottom:12px; width:min(520px, calc(100% - 24px)); border-radius:22px; display:flex; flex-direction:column;
+  transform:translateX(calc(100% + 24px)); transition:transform .45s var(--ease); background:rgba(8,16,28,.9)}
+.drawer.open{transform:none}
+.drawer header{display:flex; align-items:center; padding:16px 12px 12px 22px; box-shadow:0 1px 0 rgba(255,255,255,.06)}
+.drawer header b{font-weight:600}
+.drawer pre{flex:1; overflow:auto; padding:16px 22px; font:12.5px/1.7 var(--mono); color:#b9c8d8; white-space:pre-wrap}
+dialog{margin:auto; width:min(400px, calc(100% - 32px)); padding:24px; border:0; border-radius:20px; background:#0f1c2e; color:var(--text);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.08), inset 0 0 0 1px rgba(255,255,255,.06), 0 40px 90px -30px rgba(0,0,0,.9)}
+dialog::backdrop{background:rgba(2,6,12,.55); -webkit-backdrop-filter:blur(3px); backdrop-filter:blur(3px)}
+dialog h2{font-size:16px; font-weight:600}
+dialog p{color:var(--mist); margin:8px 0 18px}
+dialog input{width:100%; height:40px; margin:-4px 0 18px; padding:0 12px; border:0; border-radius:11px; background:rgba(0,0,0,.3); color:var(--text);
+  font:600 22px var(--sign); letter-spacing:.03em; outline:none}
+dialog input:focus{box-shadow:0 0 0 2px rgba(212,230,255,.55)}
+dialog .acts{display:flex; justify-content:flex-end; gap:8px}
+.btn.danger{background:rgba(240,138,122,.18); color:#f8b3a8} .btn.danger:hover{background:rgba(240,138,122,.28)}
+.btn.primary{background:#eef3f8; color:#07111e} .btn.primary:hover{background:#fff}
+.toast{position:fixed; z-index:50; left:50%; bottom:40px; display:flex; align-items:center; gap:12px; padding:10px 12px 10px 18px; border-radius:14px;
+  transform:translate(-50%,14px); opacity:0; pointer-events:none; transition:opacity .3s, transform .35s var(--ease)}
+.toast.show{opacity:1; transform:translate(-50%,0); pointer-events:auto}
+.toast button{border:0; background:rgba(255,255,255,.1); padding:5px 10px; border-radius:8px; cursor:pointer; font-weight:600}
+.toast button[hidden]{display:none}
+.icon{width:32px; height:32px; border:0; border-radius:10px; background:none; color:var(--mist); display:grid; place-items:center; cursor:pointer}
+.icon:hover{background:rgba(255,255,255,.08); color:var(--text)}
+
+/* ---------- narrow window ---------- */
+@media (max-width:760px){
+  :root{--Q:clamp(150px, 22vh, 190px)}
+  .top{left:20px; top:18px} .top h1{font-size:32px} .top p{font-size:13px}
+  .corner{right:8px; top:12px}
+  .panel{width:calc(100% - 16px); border-radius:20px} .bar{border-radius:20px 20px 0 0}
+  .bar{flex-wrap:wrap} .find{order:3; width:100%}
+  .row{grid-template-columns:52px minmax(0,1fr) auto 32px; gap:10px}
+  .row>*{grid-row:1}
+  .row .who{grid-column:2} .row .go{grid-column:3} .row .more{grid-column:4}
+  .row .link{grid-column:2; grid-row:2; justify-self:start; text-align:left; margin:-6px 0 0 -10px}
+  .row .link:empty{display:none}
+  .row .note{margin-left:10px}
+  .group .sub{margin-left:18px; grid-template-columns:30px minmax(0,1fr) auto 32px}
+  .pn{font-size:24px}
+  .cols{display:none}
+  .prow{grid-template-columns:52px minmax(0,1fr) auto; gap:4px 10px}
+  .prow .pn{grid-column:1; grid-row:1} .prow .who{grid-column:2; grid-row:1}
+  .prow .proj,.prow .reach{grid-column:2} .prow .pact{grid-column:3; grid-row:1}
+}
+/* reduced motion: a still harbor */
+@media (prefers-reduced-motion:reduce){
+  .ripples::before,.beam,.star.tw,.bob,.seabed .weed{animation:none!important}
+  .searching .beam{transform:perspective(900px) rotateY(180deg)}
+  .win,.win.lit,.mast,.mast.lit,.num,.num.lit,.glow,.glow.lit{transition-delay:0s!important; transition-duration:.25s!important}
+}
+</style>
+</head>
+<body data-view="projects">
+
+<!-- shared SVG defs: reflection ripple and the warm glow behind lit decks -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <filter id="ripple" x="-10%" y="-10%" width="120%" height="120%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.012 0.22" numOctaves="1" seed="4"/>
+      <feDisplacementMap in="SourceGraphic" scale="7" xChannelSelector="R" yChannelSelector="G"/>
+    </filter>
+    <radialGradient id="deckglow"><stop offset="0" stop-color="#ffc66e" stop-opacity=".55"/><stop offset="1" stop-color="#ffc66e" stop-opacity="0"/></radialGradient>
+  </defs>
+</svg>
+
+<div class="world" id="world" style="--lx:91%">
+  <div class="bg night"></div><div class="bg dawn"></div><div class="bg day"></div><div class="bg dusk"></div>
+  <div class="sun"></div><div class="moon"></div>
+  <div class="stars" id="stars" aria-hidden="true"></div>
+  <svg class="city" aria-hidden="true" viewBox="0 0 1400 72" preserveAspectRatio="xMidYMax slice">
+    <g fill="currentColor">
+      <path d="M0 72V54h58v-8h40v26zM108 72V60h72v12zM190 72V40h18v32zM214 72V52h46v20z"/>
+      <path d="M300 72V32h3v40zM330 72V32h3v40zM280 24h112v4H280zM318 28h10v6h-10zM314 8h3v16h-3zM376 28h6v8h-6z"/>
+      <path d="M302 50l29-18M302 32l29 18" stroke="currentColor" stroke-width="1.4"/>
+      <path d="M404 72V58h120v14zM532 72V50h60v22z"/>
+      <path d="M640 72V38h3v34zM668 72V38h3v34zM622 30h100v4H622zM655 34h9v5h-9zM652 16h3v14h-3z"/>
+      <path d="M642 54l27-16M642 38l27 16" stroke="currentColor" stroke-width="1.4"/>
+      <path d="M760 72V30h14v42zM780 72V44h20v28zM806 72V56h82v16z"/>
+      <path d="M920 72V48h2.4v24zM944 72V48h2.4v24zM906 42h76v3h-76zM932 30h2.4v12h-2.4z"/>
+      <path d="M1000 72V58h120v14zM1130 72V48h24v24zM1160 72V62h240v10z"/>
+    </g>
+    <g class="lit" fill="#f6bb63">
+      <rect x="196" y="46" width="2" height="2"/><rect x="764" y="36" width="2" height="2"/><rect x="768" y="50" width="2" height="2"/>
+      <rect x="1136" y="54" width="2" height="2"/><rect x="66" y="58" width="2" height="2"/><rect x="560" y="58" width="2" height="2"/>
+      <rect x="315" y="6" width="2" height="2" fill="#ff6b5c"/><rect x="653" y="14" width="2" height="2" fill="#ff6b5c"/>
+    </g>
+  </svg>
+  <div class="horizon"></div>
+  <div class="beam"></div>
+  <div class="lamp"></div>
+  <div class="shore" id="shore" aria-hidden="true"></div>
+  <div id="ships" aria-hidden="true"></div>
+  <div class="ripples"></div>
+  <div class="lhrefl"></div>
+  <div class="deep" id="deep" aria-hidden="true"></div>
+  <svg class="seabed" aria-hidden="true" viewBox="0 0 1400 240" preserveAspectRatio="xMidYMax slice">
+    <path class="weed" style="--d:7s" d="M150 206C140 178 162 158 150 128C140 104 156 88 152 70"/>
+    <path class="weed" style="--d:9s" d="M172 208C182 184 164 166 176 140C186 118 172 104 178 92"/>
+    <path class="weed" style="--d:8s" d="M196 208C190 190 204 176 198 156"/>
+    <path class="weed" style="--d:10s" d="M1196 206C1206 180 1188 160 1200 132C1210 110 1196 96 1202 80"/>
+    <path class="weed" style="--d:7.5s" d="M1220 208C1214 188 1230 172 1222 150"/>
+    <path class="chain" d="M973 114C944 128 936 186 890 198S812 208 760 205"/>
+    <g class="anchor" transform="translate(1010 198) rotate(-24)">
+      <circle cx="0" cy="-92" r="9" stroke-width="5"/>
+      <path d="M0 -83V2" stroke-width="7"/>
+      <path d="M-24 -70H24" stroke-width="6"/>
+      <path d="M-40 -26C-38 -4 -20 6 0 6C20 6 38 -4 40 -26" stroke-width="6"/>
+      <path class="f" d="M-48 -38L-30 -30L-44 -16ZM48 -38L30 -30L44 -16Z"/>
+    </g>
+    <path class="sand" d="M0 240V196C120 176 240 182 360 192S600 206 720 196S960 172 1080 186S1300 204 1400 190V240Z"/>
+    <path class="sand2" d="M0 240V216C200 206 380 224 560 218S900 206 1100 216S1320 228 1400 220V240Z"/>
+  </svg>
+  <button class="lh" id="lh" title="Search your laptop for projects" aria-label="Search your laptop for projects">
+    <svg viewBox="0 0 70 150" aria-hidden="true"><g fill="currentColor">
+      <path d="M0 150q8-18 22-20h26q14 2 22 20z"/>
+      <path d="M25 130l4-88h12l4 88zM22 38h26v4H22zM25 24l10-10 10 10zM34.3 9h1.4v5h-1.4zM27 24h2v14h-2zM41 24h2v14h-2z"/>
+    </g><rect class="glass-lamp" x="29" y="24" width="12" height="14" fill="#ffe2a8"/></svg>
+  </button>
+</div>
+
+<header class="top">
+  <h1>vport</h1>
+  <p id="summary" aria-live="polite"></p>
+</header>
+<div class="corner">
+  <button class="skybtn" id="skybtn" aria-haspopup="menu" aria-expanded="false" aria-label="Sky: follows your clock"></button>
+  <button id="quit">Quit vport</button>
+</div>
+
+<main class="panel glass">
+  <div class="bar">
+    <div class="seg" role="tablist" aria-label="View">
+      <button role="tab" data-view="projects" aria-selected="true">Projects<i id="pc"></i></button>
+      <button role="tab" data-view="ports" aria-selected="false">Ports<i id="oc"></i></button>
+      <span class="pill" aria-hidden="true"></span>
+    </div>
+    <span class="grow"></span>
+    <label class="find"><svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M11 11l3.5 3.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+      <input id="q" type="search" placeholder="Search projects" aria-label="Search" autocomplete="off"></label>
+    <button class="btn" id="add">Add folder</button>
+  </div>
+  <div class="list" id="list"></div>
+</main>
+
+<div class="menu glass" id="menu" role="menu" hidden></div>
+<div class="menu glass" id="skymenu" role="menu" aria-label="Sky" hidden></div>
+
+<aside class="drawer glass" id="drawer" aria-label="Log" aria-hidden="true">
+  <header><b id="logtitle">Log</b><span class="grow"></span>
+    <button class="icon" id="logclose" aria-label="Close log"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M2 2l10 10M12 2L2 12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button></header>
+  <pre id="logtext"></pre>
+</aside>
+
+<dialog id="dlg">
+  <form method="dialog">
+    <h2 id="dtitle"></h2>
+    <p id="dbody"></p>
+    <input id="dinput" inputmode="numeric" aria-label="Port number" hidden>
+    <div class="acts"><button class="btn" type="button" id="dno">Cancel</button><button class="btn" id="dyes" value="yes"></button></div>
+  </form>
+</dialog>
+
+<div class="toast glass" id="toast" role="status"><span id="tmsg"></span><button id="tundo" hidden>Undo</button></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const rnd = (a, b) => a + Math.random() * (b - a);
+const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+const REACH = {local:"Only this laptop", network:"Whole network", tailscale:"Tailscale"};
+const DOTS = '<svg width="16" height="4" viewBox="0 0 16 4" aria-hidden="true"><g fill="currentColor"><circle cx="2" cy="2" r="1.6"/><circle cx="8" cy="2" r="1.6"/><circle cx="14" cy="2" r="1.6"/></g></svg>';
+const CHECK = '<svg width="12" height="10" viewBox="0 0 12 10" aria-hidden="true"><path d="M1 5l3.5 3.5L11 1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const CHEV = '<svg width="8" height="12" viewBox="0 0 8 12" aria-hidden="true"><path d="M2 2l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
+
+/* =====================================================================
+   KEY: vport opens this window with a one-time ticket after "#";
+   it is traded for the key once, then removed from view.
+   ===================================================================== */
+const frag = new URLSearchParams(location.hash.slice(1));
+let KEY = ""; try { KEY = sessionStorage.vportKey || "" } catch {}
+const ticket = frag.get("n");
+if (ticket) history.replaceState(null, "", location.pathname + location.search);
+const ready = ticket ? fetch("/api/session", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({ticket})})
+  .then(r => r.json()).then(j => { if (j.key) { KEY = j.key; try { sessionStorage.vportKey = KEY } catch {} } }).catch(() => {})
+  : Promise.resolve();
+
+/* Sample harbor for the README screenshot and design work: open vport with #demo. Fake on purpose. */
+const DEMO = frag.has("demo") && (() => {
+  const now = Date.now() / 1000;
+  const P = (id, name, o = {}) => ({id, name, path:`~/code/${o.dir || name}`, parent:null, ports:[], running:false, commands:["npm run dev"],
+    command:"npm run dev", needsInstall:false, fixedPort:null, new:false, hidden:false, older:false, lastActive:now - 86400, ...o});
+  return {projects:[
+    P("atlas", "atlas-web", {running:true, ports:[5173], commands:["npm run dev", "npm start", "npm run preview"]}),
+    P("ledger", "ledger-api", {running:true, ports:[3000], commands:["pnpm dev"], command:"pnpm dev"}),
+    P("sim", "harbor-sim"),
+    P("sim-client", "client", {dir:"harbor-sim/client", parent:"sim", running:true, ports:[5174]}),
+    P("sim-server", "server", {dir:"harbor-sim/server", parent:"sim", commands:["npm run dev", "npm start"]}),
+    P("pixel", "pixel-garden", {new:true, needsInstall:true}),
+    P("notes", "field-notes", {fixedPort:4321}),
+    P("site", "portfolio-site", {hosted:true}),
+    P("thesis", "thesis-notes", {section:"College"}),
+    P("lab", "lab-assignments", {section:"College", lastActive:now - 86400 * 9}),
+    P("old", "old-portfolio", {older:true, lastActive:now - 86400 * 240}),
+  ], ports:[
+    {port:631, reach:"local", program:"Printing service", cmd:"", mine:false},
+    {port:3000, reach:"local", program:"node", cmd:"next dev", projectId:"ledger", mine:true},
+    {port:5173, reach:"network", program:"node", cmd:"vite --host", projectId:"atlas", mine:true},
+    {port:5174, reach:"local", program:"node", cmd:"vite", projectId:"sim-client", mine:true},
+    {port:5432, reach:"local", program:"PostgreSQL", cmd:"", mine:false},
+    {port:7073, reach:"local", program:"vport", cmd:"python3 vport.py", mine:true, self:true},
+    {port:8080, reach:"local", program:"python3", cmd:"python3 -m http.server 8080", mine:true},
+    {port:41641, reach:"tailscale", program:"Hidden", cmd:"", mine:false},
+  ], search:{running:false, seen:0}};
+})();
+
+async function api(path, body){
+  if (DEMO) return path === "/api/state" ? DEMO : path.startsWith("/api/log") ? {text:"> vite\n\n  ready in 312 ms\n\n  Local:   http://localhost:5173/\n"} : {msg:"This is the demo harbor."};
+  const headers = {"X-Vport-Token": KEY};
+  const r = await fetch(path, body === undefined ? {headers} : {method:"POST", headers:{...headers, "Content-Type":"application/json"}, body:JSON.stringify(body)});
+  const j = r.status === 204 ? {} : await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.msg || "Something went wrong.");
+  return j;
+}
+
+/* =====================================================================
+   DATA: the API's flat project list, shaped for drawing.
+   A project inside another one is one of its parts: the outer project
+   is the group's first row ("whole project"), its parts follow.
+   projects[] = {id, name, path, isNew, old, hidden, last, apps[]}
+   app        = {id, name, running, port, fixed, reach, prog, pcmd, cmds[], cmd, install, busy}
+   ===================================================================== */
+let API = {projects:[], ports:[], search:{running:false, seen:0}}, projects = [];
+const where = new Map();  // API project id -> {p, ai}
+const busy = new Set();   // API ids being started or stopped
+function adapt(j){
+  API = j; where.clear();
+  const byId = new Map(j.projects.map(p => [p.id, p]));
+  const top = p => { while (p.parent && byId.has(p.parent)) p = byId.get(p.parent); return p; };
+  const groups = new Map();  // keeps the API's order: running first, then most recent
+  for (const p of j.projects) { const t = top(p); (groups.get(t.id) || groups.set(t.id, []).get(t.id)).push(p); }
+  projects = [...groups].map(([id, list]) => {
+    const root = byId.get(id);
+    list.sort((a, b) => a === root ? -1 : b === root ? 1 : a.path.localeCompare(b.path));
+    // Part names are their folders inside the project; a folder every part shares (like "apps") is dropped.
+    const rel = list.slice(1).map(p => p.path.slice(root.path.length + 1).split("/"));
+    const shared = rel.length > 1 && rel.every(r => r.length > 1 && r[0] === rel[0][0]) ? 1 : 0;
+    const apps = list.map(p => {
+      const port = p.ports[0] ?? null, row = j.ports.find(o => o.port === port && o.projectId === p.id);
+      return {id:p.id, running:p.running, port, fixed:p.fixedPort, reach:row?.reach || "local", prog:row?.program || "", pcmd:row?.cmd || p.command,
+        name:p === root ? (list.length > 1 ? "whole project" : "") : p.path.slice(root.path.length + 1).split("/").slice(shared).join(" / "),
+        cmds:p.commands, cmd:Math.max(0, p.commands.indexOf(p.command)), install:p.needsInstall, busy:busy.has(p.id)};
+    });
+    const g = {id, name:root.name, path:root.path, isNew:list.some(p => p.new), hidden:root.hidden, section:root.section, hosted:root.hosted,
+      old:!apps.some(a => a.running) && list.every(p => p.older), last:Math.max(...list.map(p => p.lastActive)), apps};
+    apps.forEach((a, ai) => where.set(a.id, {p:g, ai}));
+    return g;
+  });
+}
+function openPorts(){
+  return API.ports.map(o => {
+    const w = where.get(o.projectId), a = w?.p.apps[w.ai];
+    return {port:o.port, prog:o.program, cmd:o.cmd, reach:o.reach, self:o.self, mine:o.mine, sys:!o.mine,
+      pid:w?.p.id, project:w ? (a.name && a.name !== "whole project" ? `${w.p.name} / ${a.name}` : w.p.name) : null};
+  }).sort((x, y) => x.port - y.port);
+}
+const S = {view:"projects", menu:null, open:new Set((() => { try { return JSON.parse(localStorage.vportOpen || "[]") } catch { return [] } })())};
+const AUTO = ["Hosted", "Older projects"];
+// Where a project sits: the main list (""), a section of your own, or one of vport's automatic folds.
+function placeOf(p){
+  if (p.hidden) return "Older projects";
+  if (p.section === "@pier") return "";
+  if (p.section) return p.section;
+  if (p.apps.some(a => a.running)) return "";  // something running never hides in Hosted or Older
+  return p.hosted ? "Hosted" : p.old ? "Older projects" : "";
+}
+let last = "", stopped = false, sweepUntil = Date.now() + 3200;
+
+async function refresh(force, redraw){
+  if (stopped || (document.hidden && !force)) return;
+  try {
+    const j = await api("/api/state"), txt = JSON.stringify(j), was = API.search.running;
+    if (txt === last && !redraw) return;
+    // Don't redraw under an open menu or dialog; the next tick catches up.
+    if (!redraw && (S.menu || !$("skymenu").hidden || $("dlg").open)) return;
+    last = txt; adapt(j); render();
+    if (was && !j.search.running) {
+      const fresh = projects.filter(p => p.isNew).map(p => p.name);
+      toast(`Found ${plural(projects.length, "project")}.` + (fresh.length ? ` New: ${fresh.slice(0, 3).join(", ")}${fresh.length > 3 ? "…" : ""}` : ""));
+    }
+  } catch {
+    last = ""; $("summary").textContent = KEY || DEMO ? "vport has stopped. Open it again from your apps menu." : "Open vport from your apps menu to see your harbor.";
+  }
+}
+
+/* =====================================================================
+   ACTIONS: each asks vport to do it, then redraws from the reply.
+   ===================================================================== */
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function call(path, body){
+  try { const j = await api(path, body); if (j.msg) toast(j.msg); return j; }
+  catch (e) { toast(e.message); return null; }
+}
+async function run(a, path){
+  busy.add(a.id); await refresh(true, true);
+  const ok = await call(path, {id:a.id});
+  // Dev servers take a few seconds to open their port: keep looking for a bit.
+  for (let i = 0; ok && !DEMO && i < 24; i++) {
+    await sleep(500); await refresh(true);
+    const now = API.projects.find(x => x.id === a.id);
+    if (!now || !now.running || now.ports.length) break;  // stopped, crashed, or its port is open
+  }
+  busy.delete(a.id); refresh(true, true);
+}
+let logTimer;
+const ago = t => { const d = (Date.now() / 1000 - t) / 86400; return d < 45 ? `${Math.max(1, Math.round(d))} days ago` : d < 540 ? `${Math.round(d / 30)} months ago` : `${Math.round(d / 365)} years ago`; };
+const act = {
+  start(p, a){ return run(a, "/api/start"); },
+  stop(p, a){ return run(a, "/api/stop"); },
+  toggle(p, a){ return a.running ? act.stop(p, a) : act.start(p, a); },
+  open(port){ api("/api/open", {port}).catch(e => toast(e.message)); },
+  async cmd(p, a, i){ await call("/api/command", {id:a.id, command:a.cmds[i]}); refresh(true, true); },
+  async fix(p, a){
+    const v = await ask({title:`Always start ${a.name && a.name !== "whole project" ? `${p.name} / ${a.name}` : p.name} on one port`, body:"Links and bookmarks keep working. Leave it empty to let it pick a free port.", yes:"Save", input:a.fixed || a.port || ""});
+    if (v === null) return;
+    if (v && !(/^\d+$/.test(v) && +v > 0 && +v < 65536)) return toast("Pick a port between 1 and 65535.");
+    if (await call("/api/port", {id:a.id, port:v ? +v : null})) toast(v ? `Uses port ${v} from now on` : "Picks its own port again");
+    refresh(true, true);
+  },
+  log(p, a){
+    a = a || p.apps.find(x => x.running) || p.apps[0];
+    $("logtitle").textContent = `${p.name}${a.name && a.name !== "whole project" ? " / " + a.name : ""} log`;
+    $("logtext").textContent = "Loading…";
+    $("drawer").classList.add("open"); $("drawer").setAttribute("aria-hidden", "false"); $("logclose").focus();
+    const load = async () => {
+      if (!$("drawer").classList.contains("open")) return clearInterval(logTimer);
+      const pre = $("logtext"), atEnd = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 20;
+      try { pre.textContent = (await api("/api/log?id=" + encodeURIComponent(a.id))).text } catch (e) { pre.textContent = e.message }
+      if (atEnd) pre.scrollTop = pre.scrollHeight;
+    };
+    clearInterval(logTimer); load(); logTimer = setInterval(load, 1500);
+  },
+  async hide(p){ if (await call("/api/hide", {id:p.id, hidden:true})) { await refresh(true, true); toast(`${p.name} is hidden from the pier`, () => act.unhide(p)); } },
+  async move(p, section){ if (await call("/api/section", {id:p.id, section})) { if (section && section !== "@pier") S.open.add(section); refresh(true, true); } },
+  async newsec(p){
+    const v = await ask({title:`Move ${p.name} to a new section`, body:"Name it the way you think of it, like Working on or College.", yes:"Move", input:"", text:true});
+    if (v) act.move(p, v);
+  },
+  async unhide(p){ await call("/api/hide", {id:p.id, hidden:false}); refresh(true, true); },
+  async kill(port){
+    const o = openPorts().find(x => x.port === port);
+    if (!o) return;
+    const ok = await ask({title:`Stop what’s on port ${o.port}?`, danger:true, yes:"Stop it",
+      body: o.pid ? `${o.project} stops. Anything unsaved in it is lost.` : `${o.prog} isn’t part of any project. Anything unsaved in it is lost.`});
+    if (ok) { await call("/api/kill", {port}); refresh(true, true); }
+  },
+  async search(){  // the lighthouse sweeps while vport searches your laptop
+    if (API.search.running) return;
+    sweepUntil = Date.now() + 3200; render(); setTimeout(render, 3300);
+    await call("/api/search"); refresh(true, true);
+  },
+  async add(){ await call("/api/add"); refresh(true, true); },
+  async quit(){
+    if (!await ask({title:"Quit vport?", body:"vport closes. Projects you started keep running, and opening vport again shows them.", yes:"Quit"})) return;
+    await call("/api/quit"); stopped = true;
+    $("summary").textContent = "vport has stopped. You can close this window.";
+  },
+};
+
+/* =====================================================================
+   RENDER: the glass panel (lists) + the harbor (ships, shore lights)
+   ===================================================================== */
+function render(){
+  const ports = openPorts(), running = projects.filter(p => p.apps.some(a => a.running)).length;
+  const sweeping = API.search.running || Date.now() < sweepUntil;
+  $("world").classList.toggle("searching", sweeping);
+  if (!stopped) $("summary").textContent = API.search.running ? `Searching your laptop… looked in ${API.search.seen.toLocaleString()} folders`
+    : `${plural(running, "project")} running, ${plural(ports.length, "port")} open`;
+  $("pc").textContent = projects.length; $("oc").textContent = ports.length;
+  $("list").innerHTML = S.view === "projects" ? projectsHTML() : portsHTML(ports);
+  drawShips(); drawShore(ports);
+}
+const q = () => $("q").value.trim().toLowerCase();
+function numCell(a){
+  if (a.running && a.port) return `<div class="pn on">${a.port}</div>`;
+  if (a.fixed) return `<div class="pn" title="Always uses port ${a.fixed}">${a.fixed}<small>always</small></div>`;
+  return `<div class="pn none" aria-hidden="true"></div>`;
+}
+function linkCell(a){
+  if (a.busy) return `<span class="note">${a.install ? "Installing…" : "Starting…"}</span>`;
+  if (a.running) return a.port ? `<a href="http://localhost:${a.port}" data-do="open" data-port="${a.port}">localhost:${a.port}</a>` : `<span class="note">Waiting for its port…</span>`;
+  if (a.install) return `<span class="note">Not installed yet</span>`;
+  return "";
+}
+function goBtn(a){
+  const label = a.running ? "Stop" : a.install ? "Install &amp; start" : "Start";
+  return `<button class="go ${a.running ? "stop" : "start"}" data-do="go" ${a.busy ? "disabled" : ""}>${label}</button>`;
+}
+const moreBtn = name => `<button class="more" data-do="menu" aria-haspopup="menu" aria-expanded="false" aria-label="More for ${esc(name)}">${DOTS}</button>`;
+function rowHTML(p){
+  const a = p.apps[0], sub = p.hidden ? `${p.path}, hidden from the pier` : p.old ? `${p.path}, last worked on ${ago(p.last)}` : p.path;
+  const name = `<b>${esc(p.name)}${p.isNew ? '<span class="new">New</span>' : ""}${p.hosted ? '<span class="new host">Hosted</span>' : ""}</b>`;
+  if (p.apps.length > 1) {
+    const on = p.apps.filter(x => x.running).length;
+    return `<div class="group">
+      <div class="row head" data-pid="${esc(p.id)}" data-ai="0">${numCell(a)}
+        <div class="who">${name}<span title="${esc(sub)}">${esc(sub)}, ${plural(p.apps.length - 1, "part")}</span></div>
+        <div class="link">${linkCell(a) || (on ? `<span class="note">${on} of ${p.apps.length} running</span>` : "")}</div>${goBtn(a)}${moreBtn(p.name)}
+      </div>
+      ${p.apps.slice(1).map((x, i) => `<div class="row sub" data-pid="${esc(p.id)}" data-ai="${i + 1}">${numCell(x)}
+        <div class="who"><b>${esc(x.name)}</b><span>${esc(x.cmds[x.cmd])}</span></div>
+        <div class="link">${linkCell(x)}</div>${goBtn(x)}${moreBtn(`${p.name} ${x.name}`)}</div>`).join("")}
+    </div>`;
+  }
+  return `<div class="row" data-pid="${esc(p.id)}" data-ai="0">${numCell(a)}
+    <div class="who">${name}<span title="${esc(sub)}">${esc(sub)}</span></div>
+    <div class="link">${linkCell(a)}</div>${goBtn(a)}${moreBtn(p.name)}</div>`;
+}
+function projectsHTML(){
+  const s = q(), hit = p => !s || [p.name, p.path, p.section, ...p.apps.map(a => a.port || a.fixed || "")].join(" ").toLowerCase().includes(s);
+  const list = projects.filter(hit);
+  if (!list.length) return `<div class="empty">${s ? `No project matches “${esc(s)}”.` : "No projects yet. Add the folder where you keep your code."}</div>`;
+  const folds = new Map();
+  list.forEach(p => { const k = placeOf(p); folds.set(k, [...(folds.get(k) || []), p]); });
+  const mine = [...folds.keys()].filter(k => k && !AUTO.includes(k)).sort((x, y) => x.localeCompare(y));
+  return (folds.get("") || []).map(rowHTML).join("") + [...mine, ...AUTO].filter(k => folds.has(k)).map(k => {
+    const ps = folds.get(k), on = ps.filter(p => p.apps.some(a => a.running)).length, open = S.open.has(k) || !!s;
+    return `<button class="older" data-do="fold" data-fold="${esc(k)}" aria-expanded="${open}">${CHEV}${esc(k)} <span>${ps.length}</span>${on ? `<em>${on} running</em>` : ""}</button>${open ? ps.map(rowHTML).join("") : ""}`;
+  }).join("");
+}
+function portsHTML(ports){
+  const s = q(), list = ports.filter(o => !s || [o.port, o.prog, o.cmd, o.project].join(" ").toLowerCase().includes(s));
+  if (!list.length) return `<div class="empty">No port matches “${esc(s)}”.</div>`;
+  return `<div class="cols" aria-hidden="true"><span>Port</span><span>Program</span><span>Project</span><span>Who can open it</span><span></span></div>` +
+    list.map(o => `<div class="prow" data-port="${o.port}">
+      <div class="pn ${o.pid ? "on" : ""}">${o.port}</div>
+      <div class="who"><b>${esc(o.prog)}</b><span>${esc(o.cmd)}</span></div>
+      <div class="proj ${o.pid ? "p" : ""}">${o.pid ? esc(o.project) : o.self ? "vport itself" : o.mine ? "No project" : "System"}</div>
+      <div class="reach r-${esc(o.reach)}"><i></i>${REACH[o.reach] || esc(o.reach)}</div>
+      <div class="pact">${o.self ? '<span class="note">Can’t be stopped</span>' : o.mine ? `<button class="go stop" data-do="kill">Stop</button>` : ""}</div>
+    </div>`).join("");
+}
+
+/* ---- ships: flat silhouettes, each drawn twice (upright + mirrored in the water) ---- */
+const rows = (ys, xs, w, h) => ys.flatMap((y, app) => xs.map(x => [x, y, w, h, app]));
+const SHIPS = {
+  tug:{w:96, body:'<path d="M2 68h92l-9 22H11z"/><path d="M19 43h36v3H19zM22 46h30v22H22zM60 52h9v16h-9zM35.2 28h1.6v15h-1.6z"/>',
+    wins:[[25,50,6,6,0],[34,50,6,6,0],[43,50,6,6,0]], mast:[36,27], num:[57,84,12,"start"], glow:[37,58,32,16]},
+  ferry:{w:150, body:'<path d="M2 70h146l-10 20H14z"/><path d="M26 56h104v14H26zM40 44h74v12H40zM88 36h22v8H88zM58 30h10v14H58zM98.2 22h1.6v14h-1.6z"/>',
+    wins:[...[0,1,2,3,4,5,6,7].map(k => [32+12*k,60,6,5,0]), ...[0,1,2,3].map(k => [46+14*k,48,7,4,0]), [91,39,6,3,0],[101,39,6,3,0]],
+    mast:[99,21], num:[16,86,13,"start"], glow:[78,55,64,20]},
+  cargo:{w:210, body:'<path d="M2 64h206l-11 26H12z"/><path d="M8 27h38v3H8zM10 30h34v34H10zM26.2 14h1.6v13h-1.6z"/><path d="M56 50h24v14H56zM82 50h24v14H82zM108 50h24v14h-24zM134 50h24v14h-24zM160 50h24v14h-24zM82 38h24v11H82zM108 38h24v11h-24zM134 38h24v11h-24z" opacity=".85"/>',
+    wins:rows([34,44,54], [14,22,30,38], 5, 4), mast:[27,13], num:[196,84,14,"end"], glow:[27,46,30,26]},
+  tanker:{w:160, body:'<path d="M2 70h156l-10 20H12z"/><path d="M20 66h86v4H20zM56 60h10v6H56zM110 37h38v3h-38zM112 40h34v30h-34zM136 28h8v9h-8zM120.2 24h1.6v13h-1.6z"/>',
+    wins:rows([44,54], [116,124,132,140], 5, 4).map(w => (w[4] = 0, w)), mast:[121,23], num:[16,86,13,"start"], glow:[129,54,28,22]},
+  yacht:{w:100, body:'<path d="M4 74h92l-12 16H18z"/><path d="M30 74v-8q0-4 4-4h30l8 12zM47.2 6h1.6v62h-1.6zM48 58h28v1.4H48z"/><path d="M48 8L90 74" fill="none" stroke="currentColor" stroke-width=".8"/>',
+    wins:[[36,66,6,3,0],[46,66,6,3,0],[56,66,6,3,0]], mast:[48,5], num:[22,87,11,"start"], glow:[50,64,26,12]},
+};
+const hash = s => { let h = 2166136261; for (const c of s) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; } return h >>> 20; };  // FNV-1a, high bits
+// The look comes from the project, never from the data: groups are cargo ships, the rest by name.
+const shipType = p => p.apps.length > 1 ? "cargo" : ["tug", "tanker", "yacht", "ferry"][hash(p.name) % 4];
+const unit = () => Math.min(1.1, innerWidth * .00085);  // mirrors --u
+function shipSVG(t, cls){
+  const s = SHIPS[t], seen = {};
+  const wins = s.wins.map(([x,y,w,h,a]) => { const i = seen[a] = (seen[a] ?? -1) + 1;
+    return `<rect class="win" data-app="${a}" style="--i:${i}" x="${x}" y="${y}" width="${w}" height="${h}" rx=".6"/>`; }).join("");
+  const n = Math.max(...Object.values(seen)) + 1, [gx,gy,rx,ry] = s.glow, [nx,ny,fs,anchor] = s.num;
+  return `<svg class="${cls}" viewBox="0 0 ${s.w} 90" style="--n:${n}" aria-hidden="true">
+    <ellipse class="glow" cx="${gx}" cy="${gy}" rx="${rx}" ry="${ry}" fill="url(#deckglow)"/>
+    <g fill="currentColor">${s.body}</g>${wins}
+    <circle class="mast" cx="${s.mast[0]}" cy="${s.mast[1]}" r="1.8"/>
+    <text class="num" x="${nx}" y="${ny}" font-size="${fs}" text-anchor="${anchor}"></text></svg>`;
+}
+const shipEl = new Map();
+function drawShips(){
+  // The quay holds as many berths as fit; running projects get a berth first, order stays as listed.
+  const pier = projects.filter(p => !placeOf(p) || p.apps.some(a => a.running));
+  // Fill the quay left of the lighthouse with whole ships (each keeps a small gap), running ones first.
+  const area = innerWidth * .8, u = unit(), wOf = p => SHIPS[shipType(p)].w * u;
+  const pick = new Set(); let used = 0;
+  for (const p of new Set([...pier.filter(p => p.apps.some(a => a.running)), ...pier]))
+    if (used + wOf(p) + 24 * u <= area) { pick.add(p); used += wOf(p) + 24 * u; }
+  const shown = pier.filter(p => pick.has(p));
+  const gap = (area - shown.reduce((t, p) => t + wOf(p), 0)) / Math.max(1, shown.length);
+  let x = innerWidth * .025 + gap / 2;
+  shipEl.forEach((d, id) => { if (!shown.some(p => p.id === id)) d.classList.add("gone"); });
+  shown.forEach((p, i) => {
+    let d = shipEl.get(p.id);
+    if (!d) {
+      const t = shipType(p);
+      d = document.createElement("div"); d.className = "ship gone"; d.style.setProperty("--w", SHIPS[t].w);
+      d.innerHTML = shipSVG(t, "up") + shipSVG(t, "refl") + `<span class="tag">${esc(p.name)}</span>`;
+      $("ships").append(d); shipEl.set(p.id, d); d.offsetWidth;
+    }
+    d.style.transform = `translateX(${x}px)`; x += wOf(p) + gap;
+    d.classList.remove("gone");
+    const live = p.apps.find(a => a.running);
+    d.querySelectorAll(".win").forEach(w => w.classList.toggle("lit", !!p.apps[+w.dataset.app]?.running));
+    d.querySelectorAll(".mast,.glow,.num").forEach(e => e.classList.toggle("lit", !!live));
+    if (live?.port) d.querySelectorAll(".num").forEach(e => e.textContent = live.port);  // keep the old number while it fades out
+  });
+}
+function drawShore(ports){
+  const n = ports.length, gap = innerWidth * .78 / Math.max(1, n - 1);
+  $("shore").classList.toggle("tight", gap < 38);
+  $("shore").innerHTML = ports.map((o, i) =>
+    `<span class="pl ${o.reach !== "local" ? esc(o.reach) : o.sys || o.self ? "sys" : ""}" data-port="${o.port}" style="left:${n === 1 ? 43 : 4 + i * 78 / (n - 1)}%"><b>${o.port}</b><i></i></span>`).join("");
+}
+
+/* ---- small UI helpers ---- */
+function toast(msg, undo){
+  $("tmsg").textContent = msg; $("tundo").hidden = !undo; $("tundo").onclick = () => { undo(); $("toast").classList.remove("show"); };
+  $("toast").classList.add("show"); clearTimeout(toast.h); toast.h = setTimeout(() => $("toast").classList.remove("show"), undo ? 5000 : 2400);
+}
+function ask({title, body, yes, danger, input, text}){
+  const d = $("dlg");
+  $("dinput").inputMode = text ? "text" : "numeric"; $("dinput").maxLength = text ? 40 : 5;
+  $("dinput").setAttribute("aria-label", text ? "Section name" : "Port number");
+  $("dtitle").textContent = title; $("dbody").textContent = body;
+  $("dyes").textContent = yes; $("dyes").className = "btn " + (danger ? "danger" : "primary");
+  $("dinput").hidden = input === undefined; $("dinput").value = input ?? "";
+  d.returnValue = ""; d.showModal(); if (input !== undefined) $("dinput").select();
+  // Answer on the button press itself (Enter in the box counts as yes); "close" alone can arrive late.
+  return new Promise(res => {
+    let settled = false;
+    const done = yes => { if (settled) return; settled = true; res(yes ? (input !== undefined ? $("dinput").value.trim() : true) : null); };
+    d.querySelector("form").onsubmit = () => done(true);
+    $("dno").onclick = () => { d.close(); done(false); };
+    d.oncancel = () => done(false);
+    d.addEventListener("close", () => done(d.returnValue === "yes"), {once:true});
+  });
+}
+function place(m, btn){
+  const r = btn.getBoundingClientRect(), mh = m.offsetHeight;
+  m.style.right = Math.max(8, innerWidth - r.right) + "px";
+  m.style.top = (r.bottom + 6 + mh > innerHeight - 8 ? Math.max(8, r.top - 6 - mh) : r.bottom + 6) + "px";
+}
+function openMenu(btn, p, ai){
+  closeMenus();
+  const a = ai >= 0 ? p.apps[ai] : null, single = p.apps.length === 1, m = $("menu");
+  let h = "";
+  if (a) {
+    h += `<p>Run with</p>` + a.cmds.map((c, i) => `<button role="menuitemradio" aria-checked="${i === a.cmd}" data-m="cmd" data-c="${i}"><span class="ck">${i === a.cmd ? CHECK : ""}</span><code>${esc(c)}</code></button>`).join("") + "<hr>";
+    h += `<button role="menuitem" data-m="fix">${a.fixed ? `Always uses port ${a.fixed}…` : "Always use one port…"}</button>`;
+  }
+  h += `<button role="menuitem" data-m="log">Show log</button>`;
+  if (ai <= 0 || single) {
+    h += p.old && !p.hidden ? "" : `<button role="menuitem" data-m="${p.hidden ? "unhide" : "hide"}">${p.hidden ? "Show on pier" : "Hide from pier"}</button>`;
+    const at = placeOf(p), names = [...new Set(projects.map(x => x.section).filter(x => x && x !== "@pier"))].sort((x, y) => x.localeCompare(y));
+    const radio = (label, val, on) => `<button role="menuitemradio" aria-checked="${on}" data-m="move" data-s="${esc(val)}"><span class="ck">${on ? CHECK : ""}</span>${esc(label)}</button>`;
+    h += `<hr><p>Move to</p>` + radio("Main list", "@pier", !at) + names.map(n => radio(n, n, p.section === n)).join("") +
+      `<button role="menuitem" data-m="newsec"><span class="ck"></span>New section…</button>` +
+      (p.section ? `<button role="menuitem" data-m="move" data-s=""><span class="ck"></span>Let vport decide</button>` : "");
+  }
+  m.innerHTML = h; m.hidden = false; place(m, btn);
+  btn.setAttribute("aria-expanded", "true");
+  S.menu = {p, ai, btn}; m.querySelector("button").focus();
+}
+function closeMenus(refocus){
+  const open = S.menu?.btn || (!$("skymenu").hidden && $("skybtn"));
+  $("menu").hidden = $("skymenu").hidden = true;
+  document.querySelectorAll("[aria-expanded=true][aria-haspopup]").forEach(b => b.setAttribute("aria-expanded", "false"));
+  if (refocus && open) open.focus();
+  S.menu = null;
+}
+
+/* ---- events ---- */
+document.addEventListener("click", e => {
+  const mi = e.target.closest("[data-m]");
+  if (mi && S.menu) { const {p, ai} = S.menu; closeMenus(true); const a = ai >= 0 ? p.apps[ai] : null;
+    return mi.dataset.m === "cmd" ? act.cmd(p, a, +mi.dataset.c) : mi.dataset.m === "move" ? act.move(p, mi.dataset.s) : act[mi.dataset.m](p, a); }
+  const sk = e.target.closest("[data-pick]");  // not data-sky: <html data-sky> would match every click
+  if (sk) { setSky(sk.dataset.pick, true); return closeMenus(true); }
+  if (!e.target.closest(".menu,#skybtn")) closeMenus();
+  const b = e.target.closest("[data-do]"); if (!b) return;
+  const d = b.dataset.do, row = b.closest("[data-pid]"), p = row && projects.find(x => x.id === row.dataset.pid), ai = row ? +row.dataset.ai : -1;
+  if (d === "go") act.toggle(p, p.apps[ai]);
+  else if (d === "menu") { if (S.menu?.btn !== b) openMenu(b, p, ai); else closeMenus(); }
+  else if (d === "open") { e.preventDefault(); act.open(+b.dataset.port); }
+  else if (d === "fold") {
+    const k = b.dataset.fold; S.open.has(k) ? S.open.delete(k) : S.open.add(k);
+    try { localStorage.vportOpen = JSON.stringify([...S.open]) } catch {}
+    render();
+  }
+  else if (d === "kill") act.kill(+b.closest("[data-port]").dataset.port);
+});
+// A row points at its ship (Projects) or its shore light (Ports).
+function mark(e){
+  const r = e.target.closest?.("[data-pid],[data-port]");
+  document.querySelectorAll(".ship.hl,.pl.hl").forEach(x => x.classList.remove("hl"));
+  if (!r || e.type === "mouseleave") return;
+  if (r.dataset.pid) shipEl.get(r.dataset.pid)?.classList.add("hl");
+  else document.querySelector(`.pl[data-port="${r.dataset.port}"]`)?.classList.add("hl");
+}
+["mouseover","focusin"].forEach(t => $("list").addEventListener(t, mark));
+$("list").addEventListener("mouseleave", mark);
+
+function show(view){
+  S.view = view; document.body.dataset.view = view; closeMenus();
+  document.querySelectorAll(".seg button").forEach(b => b.setAttribute("aria-selected", b.dataset.view === view));
+  const b = document.querySelector(`.seg [data-view=${view}]`), pill = document.querySelector(".pill");
+  pill.style.width = b.offsetWidth + "px"; pill.style.transform = `translateX(${b.offsetLeft - 3}px)`;
+  $("q").placeholder = view === "projects" ? "Search projects" : "Search ports";
+  $("add").style.visibility = view === "projects" ? "" : "hidden";
+  render();
+}
+document.querySelectorAll(".seg button").forEach(b => b.onclick = () => show(b.dataset.view));
+$("q").oninput = render;
+$("lh").onclick = act.search;
+$("add").onclick = act.add;
+$("quit").onclick = act.quit;
+const closeLog = () => { $("drawer").classList.remove("open"); $("drawer").setAttribute("aria-hidden", "true"); };
+$("logclose").onclick = closeLog;
+document.addEventListener("keydown", e => { if (e.key !== "Escape") return; if (S.menu || !$("skymenu").hidden) closeMenus(true); else closeLog(); });
+addEventListener("scroll", () => closeMenus(), {passive:true});
+let rz; addEventListener("resize", () => { closeMenus(); clearTimeout(rz); rz = setTimeout(() => show(S.view), 120); });
+
+/* =====================================================================
+   SKY: dawn 5–7, day 7–17, dusk 17–20, night 20–5, or a fixed choice.
+   ?sky=day in the URL wins (for testing); the menu choice is remembered.
+   ===================================================================== */
+const PHASES = ["dawn", "day", "dusk", "night"];
+const clockPhase = (h = new Date().getHours()) => h >= 5 && h < 7 ? "dawn" : h >= 7 && h < 17 ? "day" : h >= 17 && h < 20 ? "dusk" : "night";
+const urlSky = new URLSearchParams(location.search).get("sky");
+let skyChoice = PHASES.includes(urlSky) ? urlSky : (() => { try { return localStorage.vportSky || "auto" } catch { return "auto" } })();
+const SUN = '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="3.2" fill="currentColor"/><g stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M8 1.2v1.6M8 13.2v1.6M1.2 8h1.6M13.2 8h1.6M3.2 3.2l1.1 1.1M11.7 11.7l1.1 1.1M3.2 12.8l1.1-1.1M11.7 4.3l1.1-1.1"/></g></svg>';
+const MOON = '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M10.8 1.6a6.6 6.6 0 1 0 3.6 10.6A5.6 5.6 0 0 1 10.8 1.6z" fill="currentColor"/></svg>';
+function setSky(choice, remember){
+  skyChoice = choice;
+  if (remember) try { localStorage.vportSky = choice } catch {}
+  const phase = choice === "auto" ? clockPhase() : choice;
+  document.documentElement.dataset.sky = phase;
+  $("skybtn").innerHTML = phase === "day" || phase === "dawn" ? SUN : MOON;
+  $("skybtn").setAttribute("aria-label", choice === "auto" ? `Sky: follows your clock (${phase})` : `Sky: ${phase}`);
+}
+$("skybtn").onclick = () => {
+  const m = $("skymenu"); if (!m.hidden) return closeMenus();
+  closeMenus();
+  m.innerHTML = ["auto", ...PHASES].map(k => `<button role="menuitemradio" aria-checked="${k === skyChoice}" data-pick="${k}"><span class="ck">${k === skyChoice ? CHECK : ""}</span>${
+    k === "auto" ? "Auto <small>follows the clock</small>" : k[0].toUpperCase() + k.slice(1)}</button>`).join("");
+  m.hidden = false; place(m, $("skybtn")); $("skybtn").setAttribute("aria-expanded", "true");
+  m.querySelector("[aria-checked=true]").focus();
+};
+setInterval(() => { if (skyChoice === "auto") setSky("auto"); }, 60000);
+
+/* ---- stars: a fixed scatter, a few twinkle ---- */
+let seed = 11; const prng = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+$("stars").innerHTML = Array.from({length:44}, () => {
+  const tw = prng() < .45;
+  return `<span class="star ${tw ? "tw" : ""}" style="left:${(prng() * 100).toFixed(2)}%; top:${(prng() * 100).toFixed(2)}%; --s:${(1 + prng() * 1.2).toFixed(1)}px; --o:${(.45 + prng() * .5).toFixed(2)}; --d:${(3 + prng() * 4).toFixed(1)}s; --dl:-${(prng() * 6).toFixed(1)}s"></span>`;
+}).join("");
+
+/* ---- constellations: every ~60 s on a dark sky, a harbor shape draws itself ---- */
+const SHAPES = {
+  anchor:{p:[[.5,.04],[.5,.2],[.3,.24],[.7,.24],[.5,.86],[.26,.78],[.74,.78],[.12,.58],[.88,.58]],
+          e:[[0,1],[2,3],[1,4],[4,5],[5,7],[4,6],[6,8]]},
+  wheel:{p:[...Array.from({length:8}, (_, k) => [.5 + .32 * Math.cos(k * Math.PI / 4), .5 + .32 * Math.sin(k * Math.PI / 4)]),
+          [.5,.5], ...[0,2,4,6].map(k => [.5 + .48 * Math.cos(k * Math.PI / 4), .5 + .48 * Math.sin(k * Math.PI / 4)])],
+         e:[[0,1],[1,2],[2,3],[3,4],[4,5],[5,6],[6,7],[7,0],[8,9],[8,10],[8,11],[8,12]]},
+  ship:{p:[[.08,.68],[.92,.68],[.78,.86],[.22,.86],[.5,.68],[.5,.08],[.82,.6],[.5,.6]],
+        e:[[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7]]},
+};
+function constellation(name){
+  const sky = $("stars").getBoundingClientRect(), size = Math.min(84, sky.height - 30);
+  if (size < 40) return;
+  const sh = SHAPES[name || Object.keys(SHAPES)[Math.floor(Math.random() * 3)]];
+  const c = document.createElement("div"); c.className = "constel";
+  c.style.cssText = `left:${innerWidth * rnd(.3, .62)}px; top:${rnd(10, Math.max(12, sky.height - size - 14))}px; width:${size}px; height:${size}px`;
+  const P = sh.p.map(([x, y]) => [x * size, y * size]);
+  c.innerHTML = P.map(([x, y], i) => `<i class="cs" style="left:${x}px; top:${y}px; transition-delay:${i * 60}ms"></i>`).join("") +
+    sh.e.map(([a, b]) => { const [x1, y1] = P[a], [x2, y2] = P[b];
+      return `<i class="cl" style="left:${x1}px; top:${y1}px; width:${Math.hypot(x2 - x1, y2 - y1)}px; transform:rotate(${Math.atan2(y2 - y1, x2 - x1)}rad) scaleX(0)" data-r="${Math.atan2(y2 - y1, x2 - x1)}"></i>`; }).join("");
+  $("world").append(c); c.offsetWidth;
+  c.classList.add("on");
+  c.querySelectorAll(".cl").forEach((l, i) => { l.style.transitionDelay = `${500 + i * 160}ms`; l.style.transform = `rotate(${l.dataset.r}rad) scaleX(1)`; });
+  setTimeout(() => c.classList.add("out"), 500 + sh.e.length * 160 + 4500);
+  setTimeout(() => c.remove(), 500 + sh.e.length * 160 + 6500);
+}
+
+/* ---- the deep: a few fish, a rare school, rare bubbles, and once in a long while a visitor ---- */
+const FISH = w => `<svg viewBox="0 0 32 12" width="${w}"><path d="M0 6Q8 0 18 3Q24 4 26 6Q24 8 18 9Q8 12 0 6ZM25 6L32 1L31 6L32 11Z"/></svg>`;
+const WHALE = '<svg viewBox="0 0 216 64" width="260"><path d="M0 34C20 10 80 4 130 14C160 20 178 26 190 22L210 6L206 26L214 44L192 34C170 46 120 56 70 52C40 50 12 46 0 34ZM70 47L84 62L92 48Z"/></svg>';
+const TURTLE = '<svg viewBox="0 0 72 36" width="72"><path d="M20 16Q34 3 50 8Q60 12 58 18Q52 27 36 27Q22 27 20 16ZM58 14Q66 10 71 14Q66 19 58 18ZM30 9L20 1L38 7ZM30 25L22 35L38 26ZM48 9L57 2L55 11ZM48 24L57 32L53 22Z"/></svg>';
+const deep = $("deep");
+function band(){  // a y inside the deep layer near what's on screen
+  const top = deep.getBoundingClientRect().top + scrollY, h = deep.offsetHeight;
+  const lo = Math.max(20, scrollY - top + 40), hi = Math.min(h - 260, scrollY + innerHeight - top - 60);
+  return hi > lo ? rnd(lo, hi) : rnd(20, Math.max(40, h - 260));
+}
+// headLeft: the art faces left; dir 1 swims to the right
+function swim(html, w, {dir = Math.random() < .5 ? 1 : -1, speed = rnd(20, 32), y = band(), headLeft = true, bob = rnd(4, 7), at} = {}){
+  const el = document.createElement("div"); el.className = "swim"; el.style.top = y + "px";
+  el.innerHTML = `<div class="${(dir > 0) === headLeft ? "flip" : ""}"><div class="bob" style="--b:${bob.toFixed(1)}s; animation-delay:-${rnd(0, 5).toFixed(1)}s">${html}</div></div>`;
+  deep.append(el);
+  const W = innerWidth, from = dir > 0 ? -w - 30 : W + 30, to = dir > 0 ? W + 30 : -w - 30;
+  if (calm) { el.style.transform = `translateX(${at ?? rnd(.1, .85) * W}px)`; return; }  // still scene
+  const a = el.animate([{transform:`translateX(${from}px)`}, {transform:`translateX(${to}px)`}], {duration:Math.abs(to - from) / speed * 1000, easing:"linear"});
+  if (at !== undefined) a.currentTime = a.effect.getComputedTiming().duration * at;
+  a.onfinish = () => el.remove();
+}
+const sea = {
+  fish(o){ const w = rnd(18, 30); swim(FISH(w), w, o); },
+  school(){ const n = 5 + Math.floor(Math.random() * 3), html = Array.from({length:n}, (_, i) =>
+      `<span style="position:absolute; left:${i * 15 + rnd(0, 8)}px; top:${(i % 3) * 9 + rnd(0, 6)}px">${FISH(12)}</span>`).join("");
+    swim(`<div style="position:relative; width:${n * 15 + 20}px; height:34px">${html}</div>`, n * 15 + 20, {speed:rnd(30, 40)}); },
+  whale(){ swim(WHALE, 260, {speed:16, bob:9}); },
+  turtle(){ swim(TURTLE, 72, {speed:14, headLeft:false, bob:6}); },
+  bubbles(){
+    const top = deep.getBoundingClientRect().top + scrollY, x = innerWidth * rnd(.08, .92);
+    const y0 = Math.min(deep.offsetHeight - 40, scrollY + innerHeight - top - 30);
+    for (let i = 0; i < 3 + Math.floor(Math.random() * 2); i++) {
+      const b = document.createElement("i"); b.className = "bubble"; b.style.setProperty("--s", rnd(3, 7).toFixed(1) + "px"); deep.append(b);
+      const dx = rnd(-10, 10), rise = rnd(220, 380);
+      b.animate([{transform:`translate(${x}px, ${y0}px)`, opacity:0}, {opacity:.9, offset:.15},
+                 {transform:`translate(${x + dx}px, ${y0 - rise * .5}px)`, offset:.5}, {transform:`translate(${x - dx}px, ${y0 - rise}px)`, opacity:0}],
+                {duration:rnd(7000, 10000), delay:i * rnd(500, 900), easing:"ease-out", fill:"backwards"}).onfinish = () => b.remove();
+    }
+  },
+};
+function later(fn, lo, hi){ setTimeout(() => { if (!document.hidden) fn(); later(fn, lo, hi); }, rnd(lo, hi) * 1000); }
+if (calm) {  // a still scene: three fish resting in the deep
+  const h = deep.offsetHeight;  // beside the glass and below it, so they are seen
+  [[.025, 1, 90], [.93, -1, 300], [.42, 1, h - 200], [.58, -1, h - 170]].forEach(([at, dir, y]) => swim(FISH(22), 22, {at:at * innerWidth, dir, y}));
+} else {
+  [.25, .55, .8].forEach(at => sea.fish({at}));
+  later(() => Math.random() < .7 ? sea.fish() : sea.school(), 9, 18);
+  later(sea.bubbles, 14, 28);
+  setTimeout(() => later(() => Math.random() < .6 ? sea.whale() : sea.turtle(), 240, 420), rnd(90, 200) * 1000);
+  setTimeout(() => setInterval(() => { if (!document.hidden && document.documentElement.dataset.sky === "night") constellation(); }, 60000), 0);
+  setTimeout(() => { if (!document.hidden && document.documentElement.dataset.sky === "night") constellation(); }, 15000);
+}
+
+// Pause every running animation (stars, ripples, fish, bubbles, beam) while the window is out of sight.
+let held = [];
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) { held = document.getAnimations().filter(a => a.playState === "running"); held.forEach(a => a.pause()); }
+  else { held.forEach(a => a.playState === "paused" && a.play()); held = []; }
+});
+
+setSky(skyChoice);
+render();
+ready.then(() => { refresh(true, true); if (!DEMO) setInterval(refresh, 2000); });
+requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.add("ready")));
+document.fonts.ready.then(() => { const b = document.querySelector(".seg [aria-selected=true]"), pill = document.querySelector(".pill"); pill.style.width = b.offsetWidth + "px"; pill.style.transform = `translateX(${b.offsetLeft - 3}px)`; });
+</script>
+</body>
+</html>
